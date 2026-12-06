@@ -1,0 +1,80 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare project files
+        run: |
+          ls -la
+          test -f index.html || { echo "ERROR: index.html مش موجود في أول المستودع"; exit 1; }
+          test -f logo.png || { echo "ERROR: logo.png مش موجود في أول المستودع"; exit 1; }
+          mkdir -p www
+          cp index.html www/index.html
+          cat > package.json <<'EOF'
+          {
+            "name": "rafiq-alqari",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^6.2.0",
+              "@capacitor/cli": "^6.2.0",
+              "@capacitor/android": "^6.2.0",
+              "@capacitor/filesystem": "^6.0.0",
+              "@capacitor/share": "^6.0.0",
+              "@capacitor/browser": "^6.0.0"
+            }
+          }
+          EOF
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.rafiq.reader",
+            "appName": "رفيق القارئ",
+            "webDir": "www"
+          }
+          EOF
+
+      - run: npm install
+      - run: npx cap add android
+
+      - name: Set app icon
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y imagemagick
+          R=android/app/src/main/res
+          for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read n a b <<< "$d"
+            mkdir -p "$R/mipmap-$n"
+            convert logo.png -resize "${a}x${a}" "$R/mipmap-$n/ic_launcher.png"
+            convert logo.png -resize "${a}x${a}" "$R/mipmap-$n/ic_launcher_round.png"
+            convert logo.png -resize "${b}x${b}" "$R/mipmap-$n/ic_launcher_foreground.png"
+          done
+          mkdir -p "$R/values"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">#2f6a1a</color>\n</resources>\n' > "$R/values/ic_launcher_background.xml"
+
+      - run: npx cap sync android
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RafiqAlQari-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
